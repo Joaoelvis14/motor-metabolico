@@ -1192,22 +1192,99 @@ function Dashboard({ user, sprint, logs, onNavigate, dietPlan }) {
       </div>}
 
       {/* Macros */}
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:10 }}>
-        {[['Proteína',protToday,sprint.proteinGoal,'#c084fc','g'],['Carbs',todayLog?.carbsIn||0,Math.round(sprint.caloricLimit*0.4/4),'#fbbf24','g'],['Gordura',todayLog?.fatIn||0,Math.round(sprint.caloricLimit*0.3/9),'#38bdf8','g']].map(([label,v,goal,color,u])=>{
-          const pct=Math.min(100,Math.round((v/goal)*100))
-          return (
-            <Card key={label} style={{ padding:14 }}>
-              <div style={{ display:'flex', justifyContent:'space-between', marginBottom:8 }}>
-                <span style={{ fontFamily:'monospace', fontSize:8, color:T.muted, textTransform:'uppercase' }}>{label}</span>
-                <span style={{ fontFamily:'monospace', fontSize:9, fontWeight:700, color }}>{pct}%</span>
-              </div>
-              <div style={{ fontFamily:'Outfit,sans-serif', fontWeight:800, fontSize:22, color:T.primary, lineHeight:1 }}>{v}</div>
-              <div style={{ fontFamily:'monospace', fontSize:9, color:T.secondary, marginBottom:8 }}>/{goal}{u}</div>
-              <PBar value={v} max={goal} color={color} h={3}/>
-            </Card>
-          )
-        })}
-      </div>
+      {/* Breakdown de Macros — detalhado com passou/faltou */}
+      {(() => {
+        const carbGoal  = Math.round(sprint.caloricLimit * 0.4 / 4)
+        const fatGoal   = Math.round(sprint.caloricLimit * 0.3 / 9)
+        const protGoal  = sprint.proteinGoal
+        const carbsIn   = todayLog?.carbsIn  || 0
+        const fatIn     = todayLog?.fatIn    || 0
+
+        const macros = [
+          { label:'Proteína',    val:protToday, goal:protGoal,  color:'#c084fc', unit:'g',   kcalFactor:4 },
+          { label:'Carboidratos',val:carbsIn,   goal:carbGoal,  color:'#fbbf24', unit:'g',   kcalFactor:4 },
+          { label:'Gordura',     val:fatIn,     goal:fatGoal,   color:'#38bdf8', unit:'g',   kcalFactor:9 },
+        ]
+
+        return (
+          <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+              <span style={{ fontFamily:'monospace', fontSize:9, color:T.muted, letterSpacing:'0.12em', textTransform:'uppercase' }}>Macronutrientes do dia</span>
+              <span style={{ fontFamily:'monospace', fontSize:9, color:T.muted }}>{kcalToday} / {sprint.caloricLimit} kcal</span>
+            </div>
+
+            {macros.map(({ label, val, goal, color, unit, kcalFactor }) => {
+              const diff     = val - goal
+              const over     = diff > 0
+              const pct      = Math.round((val / goal) * 100)
+              const diffKcal = Math.abs(Math.round(diff * kcalFactor))
+              const barColor = over ? (label==='Gordura' ? '#f87171' : label==='Carboidratos' ? '#fb923c' : color) : color
+              // Aviso forte só para gordura ou carbs muito acima
+              const isAlert  = over && (label==='Gordura'||label==='Carboidratos') && diff > goal * 0.2
+
+              return (
+                <div key={label} style={{ ...glassCard({ padding:'14px 16px' }), border:`1px solid ${isAlert?barColor+'44':'rgba(255,255,255,0.08)'}`, boxShadow:isAlert?`0 0 20px ${barColor}18`:'none' }}>
+                  <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:10 }}>
+                    {/* Label + valor */}
+                    <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+                      <div style={{ width:3, height:32, borderRadius:99, background:barColor, boxShadow:`0 0 8px ${barColor}` }}/>
+                      <div>
+                        <div style={{ fontFamily:'monospace', fontSize:9, color:T.muted, letterSpacing:'0.1em', textTransform:'uppercase' }}>{label}</div>
+                        <div style={{ fontFamily:'Outfit,sans-serif', fontWeight:800, fontSize:22, color:T.primary, lineHeight:1.1 }}>
+                          {val}<span style={{ fontSize:12, color:T.secondary, fontWeight:400 }}>{unit}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Status badge */}
+                    <div style={{ textAlign:'right' }}>
+                      <div style={{ fontFamily:'monospace', fontSize:10, fontWeight:700, color:barColor }}>
+                        {pct}% da meta
+                      </div>
+                      <div style={{ fontFamily:'monospace', fontSize:11, fontWeight:700, marginTop:3,
+                        color: over ? (isAlert ? '#f87171' : '#fb923c') : '#34d399'
+                      }}>
+                        {over
+                          ? `▲ +${Math.abs(diff)}${unit} (${diffKcal} kcal extras)`
+                          : val === 0
+                          ? `— meta: ${goal}${unit}`
+                          : `✓ faltam ${Math.abs(diff)}${unit}`
+                        }
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Barra dupla: meta + consumido */}
+                  <div style={{ position:'relative', height:6, borderRadius:99, background:'rgba(255,255,255,0.06)', overflow:'visible' }}>
+                    {/* Barra da meta (marca) */}
+                    <div style={{ position:'absolute', top:-2, left:`${Math.min(98,(goal/Math.max(val,goal,1))*100)}%`, width:2, height:10, borderRadius:1, background:'rgba(255,255,255,0.25)', zIndex:2 }}/>
+                    {/* Barra do consumido */}
+                    <div style={{ height:'100%', width:`${Math.min(100, (val/Math.max(val*1.1, goal))*100)}%`, borderRadius:99, background:barColor, boxShadow:`0 0 8px ${barColor}55`, transition:'width 1.2s cubic-bezier(.22,.68,0,1.2)', position:'relative', zIndex:1 }}>
+                      {/* Efeito de ultrapassagem */}
+                      {over&&<div style={{ position:'absolute', right:0, top:0, width:6, height:'100%', background:'rgba(255,255,255,0.4)', borderRadius:'0 99px 99px 0' }}/>}
+                    </div>
+                  </div>
+
+                  <div style={{ display:'flex', justifyContent:'space-between', marginTop:5 }}>
+                    <span style={{ fontFamily:'monospace', fontSize:8, color:T.muted }}>0{unit}</span>
+                    <span style={{ fontFamily:'monospace', fontSize:8, color:'rgba(255,255,255,0.25)' }}>meta: {goal}{unit}</span>
+                  </div>
+
+                  {/* Alerta específico */}
+                  {isAlert&&<div style={{ marginTop:8, padding:'6px 10px', borderRadius:8, background:`${barColor}12`, border:`1px solid ${barColor}30` }}>
+                    <span style={{ fontFamily:'monospace', fontSize:9, color:barColor }}>
+                      ⚠ {label==='Gordura'
+                        ? `Gordura ${Math.abs(diff)}g acima da meta — isso representa ${diffKcal} kcal extras de alta densidade calórica.`
+                        : `Carboidratos ${Math.abs(diff)}g acima — considere compensar com mais proteína nas próximas refeições.`
+                      }
+                    </span>
+                  </div>}
+                </div>
+              )
+            })}
+          </div>
+        )
+      })()}
 
       {/* Sprint + Aderência */}
       <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
